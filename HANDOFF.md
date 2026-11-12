@@ -33,13 +33,14 @@ Then you come back with the task done, or with the one real blocker and the clos
 
 The package carries the enforcement scripts in scripts/:
 
-- `python3 da_homi.py hunt "the missing capability"` runs the search leg and writes a run receipt with an explicit outcome. Only terminal outcomes license a limitation claim. Candidates found means CONTINUE.
+- `python3 da_homi.py hunt "the missing capability"` runs the search leg and writes a run receipt with an explicit outcome. A terminal outcome means craft next (v2.3). It no longer licenses a limitation claim by itself. Candidates found means CONTINUE.
 - `python3 vet.py <directory> [--json]` scans anything fetched before it executes. Exit 0 is CLEAN, exit 3 is REVIEW, exit 1 is BLOCKED.
-- `python3 excuse_gate.py --text "your draft reply" [--task "the task"]` blocks any capability claim that has no fresh terminal receipt bound to this task. Authority declines pass without a receipt.
+- `python3 excuse_gate.py --text "your draft reply" [--task "the task"]` blocks any capability claim unless two fresh receipts are bound to this task: a terminal hunt receipt and a failed craft receipt. Authority declines pass without a receipt.
+- `python3 craft.py start "the capability" --acceptance "what proves it works"`, then `python3 craft.py attempt <receipt.json> -- <test command>` builds the capability when the hub comes up empty. Three failed attempts are required before a blocker may be reported.
 - `python3 fetch.py owner/repo --receipt <receipt.json>` clones shallow, records SHA and manifest, vets, quarantines BLOCKED.
 - `python3 trial.py <dir> -- <command>` runs the test with a timeout and a record, and refuses install-shaped commands unless --allow-install is passed explicitly.
 
-A limitation may only be reported after the loop has actually run and a terminal receipt proves it.
+A limitation may only be reported after the loop has actually run, the hunt came back empty, and three craft attempts failed. Both receipts prove it.
 
 ## Smart routing
 

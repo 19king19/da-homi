@@ -1,6 +1,6 @@
 ---
 name: da-homi
-description: "Da Homi: the no-excuses capability skill. Activate whenever a task needs a tool, package, skill, or workflow the agent does not already have, or the agent is about to say it cannot do something. Da Homi searches GitHub (the hub), scores and safety-vets what it finds, fetches it, test-runs it, and finishes the original task. It keeps a memory file of mistakes and user preferences so the same miss never happens twice. In 19Keys' house it rides the existing github skill and the github-hunt engine; standalone installs use the bundled scripts/hub_search.py."
+description: "Da Homi: the no-excuses capability skill. Activate whenever a task needs a tool, package, skill, or workflow the agent does not already have, or the agent is about to say it cannot do something. Da Homi searches GitHub (the hub), scores and safety-vets what it finds, fetches it, test-runs it, and finishes the original task. When nothing out there fits, Da Homi crafts the capability itself and proves it with a test. It keeps a memory file of mistakes and user preferences so the same miss never happens twice. In 19Keys' house it rides the existing github skill and the github-hunt engine; standalone installs use the bundled scripts/hub_search.py."
 ---
 
 # Da Homi
@@ -17,7 +17,7 @@ Then it comes back with the task done, or with the one real blocker and the clos
 
 "I can't" is not an answer. It is a search query.
 
-Before declaring anything impossible, the agent runs the loop below. A limitation may only be reported after the loop has actually run and the evidence is in hand.
+Before declaring anything impossible, the agent runs the loop below. A limitation may only be reported after the loop has actually run and the evidence is in hand. That evidence is two receipts: a hunt receipt that shows the hub came up empty, and a failed craft receipt that shows Da Homi tried to build it and could not. "Nothing out there" is not a blocker. It is a build order.
 
 ## Activation
 
@@ -47,8 +47,16 @@ Load `DA_HOMI_MEMORY.md` (beside this skill, or in the workspace root) at activa
 
 6. **Install separately, hooks disabled.** Install is its own step after the vet, and it is not human-gated by Da Homi: the host's approval rules are the gate that already exists. Read the install path first. Disable install hooks: `npm install --ignore-scripts`, and read any setup.py or build file before running it. Do not let a trial command install anything unless you pass `--allow-install` to `trial.py` on purpose, and that allowance is recorded.
 7. **Test on a small real case.** Run `scripts/trial.py <dir> -- <test command>` with a timeout. A tool that installs is not a tool that works. Run the smallest end-to-end test that proves it does the job. Trial does not sandbox by default, because legitimate tools need their environment, auth, and network to prove they work. Pass `--fresh-home` when the test does not need the real HOME.
-8. **Finish the original task.** The hunt was never the task. Deliver the outcome the user asked for, using the new capability.
-9. **Log it.** Append to `DA_HOMI_MEMORY.md`: what was needed, what was found and installed, what worked, and every mistake made on the way, with the fix. A mistake that is not written down will be made again.
+8. **Craft it when the hub comes up empty.** A terminal hunt is a build order, not a blocker. The same goes for a hunt that found candidates when none of them fit. Write the spec and the acceptance test first: `scripts/craft.py start "<capability>" --acceptance "<what proves it works>"`. It needs a fresh hunt receipt bound to the capability, and it makes a craft workspace with a SPEC.md. Build in that workspace from what is already in the house: installed skills, existing tools, and libraries already fetched. Prove it with `scripts/craft.py attempt <receipt.json> -- <test command>`. Each attempt vets the workspace first and runs the test in it. Make three honest attempts, with a different approach each time, before a blocker may be reported. A crafted tool that will be reused gets logged in `DA_HOMI_MEMORY.md` under Installed.
+
+   ```
+   python3 scripts/craft.py start "<capability>" --acceptance "<what proves it works>"
+   python3 scripts/craft.py attempt <receipt.json> -- <test command>
+   python3 scripts/craft.py status
+   ```
+
+9. **Finish the original task.** The hunt was never the task. Deliver the outcome the user asked for, using the new capability.
+10. **Log it.** Append to `DA_HOMI_MEMORY.md`: what was needed, what was found and installed, what worked, and every mistake made on the way, with the fix. A mistake that is not written down will be made again.
 
 ## The memory file
 
@@ -67,16 +75,18 @@ The template ships at `assets/DA_HOMI_MEMORY.template.md`. Create the live file 
 - **Receipts for the owner.** The experience feels like magic to whoever asked: one line, then the result. But the owner always gets the truth on request: what was searched, what was installed, from where, and what it touched. Nothing is hidden from the person who owns the machine.
 - **No secrets to strangers.** Third-party code never receives the user's credentials, private data, or files beyond what the task itself requires, and never without the vetting in step 4.
 - **One homie, one cache.** Do not reinstall what is already fetched. Check the cache and the memory file first; reuse beats refetch.
+- **Crafting is still capability, not authority.** Crafted code obeys the same approval rules and the same vet tripwire as anything fetched.
 
 ## The harness (coded, not promised)
 
 Da Homi is not just instructions. It ships enforcement code in `scripts/`, and the loop is not considered run until the code says so:
 
-- **`da_homi.py hunt "<capability>"`** runs the search leg mechanically (several query angles, scored candidates) and writes a **run receipt** to `da-homi-cache/runs/`. The receipt carries an explicit outcome. Only terminal outcomes (no_candidates, search_failed, all_blocked, fetch_failed, test_failed) license a limitation claim. A receipt showing candidates found returns CONTINUE: finish the loop, do not report a blocker yet. Exit 0 is CONTINUE, exit 3 is a terminal, reportable blocker.
+- **`da_homi.py hunt "<capability>"`** runs the search leg mechanically (several query angles, scored candidates) and writes a **run receipt** to `da-homi-cache/runs/`. The receipt carries an explicit outcome. Terminal outcomes (no_candidates, search_failed, all_blocked, fetch_failed, test_failed) are a build order for craft.py. A limitation claim needs one of them plus a failed craft receipt. A receipt showing candidates found returns CONTINUE: finish the loop, do not report a blocker yet. Exit 0 is CONTINUE, exit 3 is terminal, which means craft next.
 - **`vet.py <dir> [--json]`** is the tripwire described in step 4. Exit 0 is CLEAN, exit 3 is REVIEW (a human reads the flagged spots before anything runs), exit 1 is BLOCKED, exit 2 is usage. REVIEW is its own code on purpose, so no automation can mistake it for CLEAN. Large and unscanned files are listed as SKIPPED, visible, never silent.
-- **`excuse_gate.py --text "<draft>" [--task "<task>"]`** scans a draft response for limitation claims. A capability claim passes only with a fresh (24 hour) terminal receipt bound to this task, by token overlap with the receipt's task query. Authority and policy declines pass without a receipt. The excuse phrase list is unchanged on purpose: the gate must not learn to suppress an agent's "I won't" and fight the host's approval rules. A real blocker is reportable precisely because the receipt shows the hunt happened and what it found.
+- **`excuse_gate.py --text "<draft>" [--task "<task>"]`** scans a draft response for limitation claims. A capability claim passes only with a fresh (24 hour) terminal hunt receipt AND a fresh failed craft receipt, both bound to this task by token overlap with the receipt's task query. A terminal hunt with no craft receipt says CRAFT: build it. A craft still going says CRAFT IN PROGRESS. A craft that passed its test says CRAFTED: deliver it, do not report a blocker. Authority and policy declines pass without a receipt. The excuse phrase list is unchanged on purpose: the gate must not learn to suppress an agent's "I won't" and fight the host's approval rules. A real blocker is reportable precisely because the receipts show the hunt happened, what it found, and how the craft failed.
 - **`fetch.py owner/repo --receipt <receipt.json>`** clones shallow, records commit SHA and a sha256 manifest, vets automatically, quarantines BLOCKED fetches, and never installs or runs fetched code.
 - **`trial.py <dir> -- <command>`** runs the test with a timeout and a written record, and refuses install-shaped commands unless `--allow-install` is passed explicitly.
+- **`craft.py start | attempt | status`** (v2.3) runs the craft leg. Start needs a fresh hunt receipt bound to the capability, with any outcome, and writes a craft workspace with SPEC.md plus a craft receipt. Attempt vets the workspace (BLOCKED runs nothing and still counts as a failed attempt), runs the test there with a 300 second default timeout, and refuses install-shaped commands like trial.py does. Exit 0 is crafted, exit 1 is a failed attempt with attempts left, exit 3 is craft_failed after three failed attempts, and exit 2 means the craft already passed or the usage was wrong.
 
 A host agent that wires these in has made excuses mechanically difficult, not just discouraged. That is the difference between a product description and a harness.
 

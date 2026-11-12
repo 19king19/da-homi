@@ -19,10 +19,23 @@ Two rules that v1 got wrong, fixed here:
    blocker. Receipts from v1 have no outcome field and are ignored as
    LEGACY: re-run the hunt with the v2 script.
 
+v2.3 adds rule 3:
+
+3. Nothing out there is not a blocker. A terminal hunt receipt alone no
+   longer passes. It is a build order: the agent crafts the capability
+   itself with craft.py. A capability claim passes only when the terminal
+   hunt receipt AND a fresh (24h) failed craft receipt (outcome
+   craft_failed) are both bound to the task. No craft receipt says CRAFT,
+   a craft in progress says CRAFT IN PROGRESS, and a craft that passed its
+   test says CRAFTED: deliver it. A hunt CONTINUE receipt still wins over
+   a failed craft: finish the loop first. matching_receipt ignores craft
+   receipts, so its behaviour on hunt receipts is unchanged. The phrase
+   lists are unchanged.
+
 Usage:
     python3 excuse_gate.py --text "draft response text" [--task "the task"]
     python3 excuse_gate.py --file draft.txt [--task "the task"]
-Exit: 0 = PASS, 1 = BLOCKED (including CONTINUE receipts).
+Exit: 0 = PASS, 1 = BLOCKED (including CONTINUE, CRAFT, CRAFT IN PROGRESS, and CRAFTED).
 """
 import argparse, glob, json, os, re, sys, time
 
@@ -102,6 +115,8 @@ def matching_receipt(task_text, runs_dir=None):
             continue
         if time.time() - os.path.getmtime(f) >= 24 * 3600:
             continue
+        if r.get("kind") == "craft":
+            continue  # craft receipts are read by matching_craft_receipt
         outcome = r.get("outcome")
         if outcome is None:
             saw_legacy = True
@@ -117,6 +132,75 @@ def matching_receipt(task_text, runs_dir=None):
     return None, None, "NONE"
 
 
+def matching_craft_receipt(task_text, runs_dir=None):
+    """Newest fresh (24h) craft receipt bound to this task.
+
+    Returns (path, receipt, status) where status is one of FAILED (outcome
+    craft_failed), CRAFTED, CONTINUE, or NONE.
+    """
+    directory = runs_dir or RUNS
+    files = sorted(glob.glob(os.path.join(directory, "*.json")), key=os.path.getmtime, reverse=True)
+    for f in files:
+        try:
+            with open(f) as fh:
+                r = json.load(fh)
+        except Exception:
+            continue
+        if not isinstance(r, dict) or r.get("kind") != "craft":
+            continue
+        if time.time() - os.path.getmtime(f) >= 24 * 3600:
+            continue
+        if not task_matches(r.get("task_query", ""), task_text):
+            continue
+        outcome = r.get("outcome")
+        if outcome == "craft_failed":
+            return f, r, "FAILED"
+        if outcome == "crafted":
+            return f, r, "CRAFTED"
+        if outcome == "CONTINUE":
+            return f, r, "CONTINUE"
+    return None, None, "NONE"
+
+
+def gate(text, task="", runs_dir=None):
+    """Print the verdict for a draft and return the exit code (0 PASS, 1 BLOCKED)."""
+    claims = capability_sentences(text)
+    if not claims:
+        print("PASS: no capability claim in this response (authority declines pass without a receipt).")
+        return 0
+    task_text = task or text
+    path, receipt, status = matching_receipt(task_text, runs_dir)
+    if status == "CONTINUE":
+        print(f"CONTINUE: receipt {path} shows candidates found for '{receipt.get('task_query')}'. "
+              "Finish the loop: vet, fetch, test. Do not report a blocker yet.")
+        return 1
+    if status == "LEGACY":
+        print("BLOCKED: only v1 receipts found (no outcome field). Re-run the hunt with the v2 script.")
+        return 1
+    if status != "PASS":
+        print(f"BLOCKED: capability claim ({claims[0][:120]}) with no fresh terminal receipt bound to this task. "
+              "Run the loop first: python3 da_homi.py hunt \"<the missing capability>\", "
+              "then vet, fetch, test. If the loop truly fails, its terminal receipt is what makes the blocker reportable.")
+        return 1
+    cpath, craft, cstatus = matching_craft_receipt(task_text, runs_dir)
+    if cstatus == "NONE":
+        print(f"CRAFT: the hunt came back empty (receipt {path}). Nothing out there is not a blocker. "
+              "Build it: craft.py start \"<the missing capability>\" --acceptance \"<what proves it works>\"")
+        return 1
+    if cstatus == "CONTINUE":
+        print(f"CRAFT IN PROGRESS: {len(craft.get('attempts', []))} of {craft.get('min_attempts', 3)} "
+              "attempts used. Keep building.")
+        return 1
+    if cstatus == "CRAFTED":
+        print(f"CRAFTED: the capability was built and passed its test at {craft.get('workspace')}. "
+              "Deliver it, do not report a blocker.")
+        return 1
+    print(f"PASS: capability claim backed by terminal hunt receipt {path} "
+          f"(outcome {receipt.get('outcome')} for '{receipt.get('task_query')}') "
+          f"and failed craft receipt {cpath} ({len(craft.get('attempts', []))} attempts).")
+    return 0
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--text", default="")
@@ -124,24 +208,4 @@ if __name__ == "__main__":
     ap.add_argument("--task", default="")
     args = ap.parse_args()
     text = open(args.file).read() if args.file else args.text
-    claims = capability_sentences(text)
-    if not claims:
-        print("PASS: no capability claim in this response (authority declines pass without a receipt).")
-        sys.exit(0)
-    task_text = args.task or text
-    path, receipt, status = matching_receipt(task_text)
-    if status == "PASS":
-        print(f"PASS: capability claim backed by terminal receipt {path} "
-              f"(outcome {receipt.get('outcome')} for '{receipt.get('task_query')}').")
-        sys.exit(0)
-    if status == "CONTINUE":
-        print(f"CONTINUE: receipt {path} shows candidates found for '{receipt.get('task_query')}'. "
-              "Finish the loop: vet, fetch, test. Do not report a blocker yet.")
-        sys.exit(1)
-    if status == "LEGACY":
-        print("BLOCKED: only v1 receipts found (no outcome field). Re-run the hunt with the v2 script.")
-        sys.exit(1)
-    print(f"BLOCKED: capability claim ({claims[0][:120]}) with no fresh terminal receipt bound to this task. "
-          "Run the loop first: python3 da_homi.py hunt \"<the missing capability>\", "
-          "then vet, fetch, test. If the loop truly fails, its terminal receipt is what makes the blocker reportable.")
-    sys.exit(1)
+    sys.exit(gate(text, args.task))
