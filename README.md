@@ -52,3 +52,16 @@ Every hunt now records provenance for each candidate: when the repo was created 
 ## Automatic updates (v2.2)
 
 An installed copy checks a Hub version manifest and updates itself, privately. The member token gates the manifest and the download, a sha256 mismatch refuses the update, the live memory file and the cache are never touched, and every apply backs the install up first. See the updates section in `SKILL.md` and the manifest format in `assets/update-manifest.example.json`.
+
+## Verified pull request preparation
+
+Agents contributing to this repository start with `AGENTS.md`. The workflow in
+`references/pull_requests.md` separates building, verification, independent agent
+review, and opening a draft. `scripts/pr_gate.py` runs the actual required checks
+and binds their results to the task and current commits. Its regression tests
+exercise both successful preparation and conditions that must stop it.
+
+This prepares a draft for an already authorized task. It does not grant merge
+authority, authenticate a reviewer, or enforce GitHub branch protection. Installed
+copies receive the workflow only after it is accepted and distributed through the
+normal update process.
