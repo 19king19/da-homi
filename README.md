@@ -1,54 +1,88 @@
-# Da Homi
+![Da Homi v2.3 by 19Keys](docs/da-homi.png)
 
-**The no-excuses skill for AI agents.**
+**Da Homi helps your AI agent find and test tools on GitHub.** If nothing fits, your agent can build a small solution and test it against a result you choose.
 
-Install Da Homi and your AI stops saying "I can't." When a task needs a tool, package, skill, or workflow the agent does not have, Da Homi searches GitHub, scores what it finds, vets it for safety, fetches it, test-runs it, and finishes the task. It remembers every mistake and your preferences, so it gets sharper the longer it rides with you.
+**[Download Da Homi v2.3 for free](https://github.com/19king19/da-homi/releases/download/v2.3/da-homi-v2.3.zip)** · [Read the one-page PDF](docs/quick-start.pdf) · [Download the interactive guide](https://github.com/19king19/da-homi/releases/download/v2.3/da-homi-quick-start.html)
 
-You say the word. It says: "I got you, homie. One second." Then the work comes back done.
+## Get started
 
-## Install
+You’ll need a computer with **Codex** or **Claude Code**, [Python 3](https://www.python.org/downloads/) and [Git](https://git-scm.com/downloads). Your agent needs permission to run local commands. Searching GitHub requires an internet connection.
 
-Copy the `da-homi/` folder into your agent's skills directory (for Muse: `~/.claude/skills/` or your workspace custom-skills folder). On first activation it creates its memory file from `assets/DA_HOMI_MEMORY.template.md`.
+### 1. Unzip the download
 
-Optional but recommended: the GitHub CLI (`gh`) authenticated, so searches are not rate-limited. Without it, `scripts/hub_search.py` falls back to the public API.
+Open [da-homi-v2.3.zip](https://github.com/19king19/da-homi/releases/download/v2.3/da-homi-v2.3.zip). Inside is a folder named `da-homi`. Check that it contains `SKILL.md`, `VERSION` and `scripts`.
 
-## What is inside
+### 2. Copy the folder into your agent
 
-- `SKILL.md` — the loop, the law, the safety vet, the boundaries. Operating instructions only.
-- `HANDOFF.md` — the handoff: search order, loop, harness, boundaries, install.
-- `scripts/da_homi.py` — the hunt runner. Writes a run receipt with an explicit outcome. Exit 0 is CONTINUE, exit 3 is a terminal, reportable blocker.
-- `scripts/excuse_gate.py` — the excuse gate. Capability claims need a fresh terminal hunt receipt and a fresh failed craft receipt, both bound to this task. Authority declines pass without a receipt. Exit 0 is PASS, exit 1 is BLOCKED.
-- `scripts/vet.py` — the safety tripwire. Scans a fetched repo before anything runs. Exit 0 is CLEAN, exit 3 is REVIEW, exit 1 is BLOCKED, exit 2 is usage. Add `--json` for machine-readable output. A CLEAN verdict is not clearance.
-- `scripts/hub_search.py` — standalone GitHub search and ranking (stdlib only). Relevance order, query term overlap, stars, recency, license, fork penalty.
-- `scripts/fetch.py` — the fetcher. Clones shallow, records commit SHA and a sha256 manifest, vets automatically, quarantines BLOCKED fetches. Never installs or runs fetched code.
-- `scripts/trial.py` — the trial runner. Runs the test with a timeout and a written record. Refuses install-shaped commands unless `--allow-install` is passed explicitly.
-- `scripts/craft.py`: the craft leg (v2.3). When the hunt comes up empty or nothing fits, Da Homi builds the capability in a marked workspace and proves it with a test. A limitation needs the hunt receipt and a failed craft receipt after three honest attempts.
-- `scripts/route.py` — keyword classifier and routing log. It does not call a model. Escalation is manual until a failure counter is coded.
-- `scripts/routing.json` — tiers, task classes, gateway plan.
-- `assets/DA_HOMI_MEMORY.template.md` — the mistakes and preferences memory it maintains. Cap: 200 lines.
-- `assets/AVATAR.md` — avatar, states, and design.
-- `assets/HOUSE.md` — in 19Keys' house: the github skill, hunt engine, and scheduled mode.
-- `assets/avatar/popup-demo.html` — avatar pop-up demo.
-- `assets/character/` — Da Homi character plates (2D and 3D, v2 lead).
-- `tests/test_da_homi.py` — unittest suite for the gates, receipts, vet, scoring, fetch, and trial.
+Pick the row for your app. Copy the whole `da-homi` folder into the middle column. Create any missing folders first.
 
-## The boundary that matters
+| App | Copy into | Start a new chat and type |
+| --- | --- | --- |
+| [Codex](https://learn.chatgpt.com/docs/build-skills) | `~/.agents/skills/` | `$da-homi` |
+| [Claude Code](https://code.claude.com/docs/en/skills) | `~/.claude/skills/` | `/da-homi` |
 
-Da Homi expands capability, never authority. Your agent's approval rules for sending, spending, publishing, and deleting stay exactly as they were. Da Homi gets the tool ready. The human still calls the shot.
+The `~` means your home folder. On Mac, press **Shift + Command + G** in Finder to enter a path. On Windows, open `%USERPROFILE%` in File Explorer. If your agent runs in WSL, use its Linux home folder.
 
-## Pinning and provenance (v2.1)
+### 3. Try your first search
 
-Fetches can now be pinned. Give the fetcher a tag, a full commit SHA, or a short SHA of 7 to 39 hex characters, and it checks the commit it actually got against that pin. A full SHA fetches that exact commit even after the branch moves on, a tag fetches the commit the tag names, and a short SHA is checked against the tip of the default branch. A match prints the resolved commit, and the fetch carries on as before. A mismatch moves the fetch aside, still writes the manifest with the pin marked unmatched, and exits 1, so nothing at the original path can run by accident. An unpinned fetch works as it always did and prints the short SHA to pin next time. The verify option checks a fetch that already exists against a pin without cloning anything, and it exits 0 when the fetch still matches and 1 when it has drifted.
+Add this request after the skill name. Use the copy button on the right.
 
-```
-python3 scripts/fetch.py owner/repo --receipt <receipt.json> --pin v1.4.0
-python3 scripts/fetch.py owner/repo --receipt <receipt.json> --pin <full or short sha>
-python3 scripts/fetch.py owner/repo --pin <tag or sha> --verify
-python3 scripts/da_homi.py hunt "the missing capability" --deep
+```text
+Search GitHub for a tool to turn a CSV file into a bar chart.
+Compare two options and show the links and search record.
+Stop before downloading or running either tool.
 ```
 
-Every hunt now records provenance for each candidate: when the repo was created and last pushed, whether a person or an organization owns it, whether it is a fork or archived, its license, its stars and forks, and whether it has a description. From those facts it raises plain flags (`young`, `stale`, `thin`, `fork`, `archived`, `no_license`, `personal_account`, `no_description`, and `dates_unknown` when a date is missing) and prints them in brackets beside the candidate. The deep option adds release and contributor checks for the top five candidates, flagging `no_releases` and `single_contributor`, or `deep_unavailable` when GitHub does not answer. The fetcher copies the candidate's flags from the receipt into its manifest and adds `no_tags` when the remote has no tags. Flags are for the person reading the receipt. They never refuse a fetch, never lower a score, and never change an exit code. For where fetched code should run on the host, see the host setup section in `assets/HOUSE.md`.
+**What to look for** — Open the links and check that each tool can make a bar chart from a CSV. Da Homi saves its search record under `da-homi-cache/runs/` inside the skill folder.
 
-## Automatic updates (v2.2)
+### 4. Check the result on a sample
 
-An installed copy checks a Hub version manifest and updates itself, privately. The member token gates the manifest and the download, a sha256 mismatch refuses the update, the live memory file and the cache are never touched, and every apply backs the install up first. See the updates section in `SKILL.md` and the manifest format in `assets/update-manifest.example.json`.
+Once you’ve reviewed a tool and are ready to try it, give your agent a result you can check.
+
+```text
+Use sample sales data only. Monday had 3 sales and Tuesday had 7.
+Show me what you plan to run and wait for my approval.
+Then make a bar chart and check both labels and values.
+```
+
+Keep passwords, customer data and private file names out of searches. Da Homi checks for warning signs, but its test runner does not isolate unfamiliar code by default.
+
+## Need help?
+
+<details>
+<summary><strong>Da Homi doesn’t appear in my agent</strong></summary>
+
+Look for the file that matches your setup.
+
+- Codex uses `~/.agents/skills/da-homi/SKILL.md`.
+- Claude Code uses `~/.claude/skills/da-homi/SKILL.md`.
+
+If you see `da-homi/da-homi/`, move the inner folder up one level. Reopen the agent and try the skill name again. Version 2.3 runs inside your agent. The included avatar is a demo.
+
+</details>
+
+<details>
+<summary><strong>The search failed or returned no matches</strong></summary>
+
+From the installed `da-homi` folder, run this in a terminal to check the search directly.
+
+```sh
+python3 scripts/da_homi.py hunt "CSV to chart"
+```
+
+- `CONTINUE` means GitHub returned candidates. Review them before running anything.
+- `no_candidates` means the search ran but found no matches. Try a more specific phrase.
+- `search_failed` means the search did not complete. Check your connection and GitHub access. If you hit a rate limit, wait or sign in with the optional [GitHub CLI](https://cli.github.com/).
+
+</details>
+
+<details>
+<summary><strong>Which file should I download?</strong></summary>
+
+Use **da-homi-v2.3.zip** on the [release page](https://github.com/19king19/da-homi/releases/tag/v2.3). GitHub also generates source archives with different folder names. Open the downloaded HTML guide in a browser for copyable prompts and troubleshooting.
+
+If you already use Da Homi, back up your existing folder before replacing it. Keep your personal `DA_HOMI_MEMORY.md` and `da-homi-cache/` private.
+
+</details>
+
+[Report a problem](https://github.com/19king19/da-homi/issues/new) · [Technical reference](docs/reference.md) · [What changed](CHANGELOG.md)
